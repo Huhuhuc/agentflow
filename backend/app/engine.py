@@ -107,12 +107,17 @@ def resolve(value: Any, context: dict[str, Any]) -> Any:
     return TOKEN_PATTERN.sub(replace, value)
 
 
-def run_node(node: dict[str, Any], context: dict[str, Any]) -> tuple[dict[str, Any], int]:
+def run_node(node: dict[str, Any], context: dict[str, Any], db: Session | None = None, tenant_id: str | None = None) -> tuple[dict[str, Any], int]:
     node_type = node.get("type")
     config = node.get("data", {}).get("config", {})
     if node_type == "trigger":
         return context.get("trigger", {}), 0
     if node_type == "agent":
+        if config.get("tools"):
+            if db is None or not tenant_id:
+                raise ValueError("Tool Agent requires an authenticated tenant database session")
+            from .workflow_agent import run_workflow_agent
+            return run_workflow_agent(db, tenant_id, config, context)
         return call_llm(config, context)
     if node_type == "condition":
         field = config.get("field", "")
@@ -158,12 +163,17 @@ def execute_graph(db: Session, execution: Execution, graph: dict[str, Any]) -> E
             status = "skipped" if should_skip else "success"
             node_start = time.perf_counter()
             try:
-                output, tokens = ({}, 0) if should_skip else run_node(node, context)
+                output, tokens = ({}, 0) if should_skip else run_node(node, context, db, execution.tenant_id)
             except Exception as exc:
+                agent_state = getattr(exc, "agent_state", None)
+                failed_tokens = int(agent_state.get("tokens", 0)) if isinstance(agent_state, dict) else 0
                 db.add(ExecutionLog(execution_id=execution.id, node_id=node_id,
                     node_name=node.get("data", {}).get("label", node_id), node_type=node.get("type", "unknown"),
-                    status="failed", input_data=context.get("trigger", {}), output_data={},
-                    duration_ms=int((time.perf_counter() - node_start) * 1000), error_message=str(exc)))
+                    status="failed", input_data=context.get("trigger", {}),
+                    output_data={"agent": agent_state} if isinstance(agent_state, dict) else {},
+                    duration_ms=int((time.perf_counter() - node_start) * 1000),
+                    token_used=failed_tokens, error_message=str(exc)))
+                execution.token_used += failed_tokens
                 db.commit()
                 raise
             if not should_skip:
@@ -190,6 +200,7 @@ def execute_graph(db: Session, execution: Execution, graph: dict[str, Any]) -> E
     except Exception as exc:
         execution.status = "failed"
         execution.error_message = str(exc)
+    execution.cost = round(execution.token_used * 0.000002, 6)
     execution.duration_ms = int((time.perf_counter() - start) * 1000)
     db.commit()
     db.refresh(execution)

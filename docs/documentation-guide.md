@@ -7,8 +7,9 @@
 1. [README](../README.md)：快速了解项目能力、本地运行方式、Docker Compose 启动方式和验证命令。
 2. [项目介绍](project-introduction.md)：面向作品集和面试展示的项目定位、技术亮点、演示路径和简历表述。
 3. [演示脚本](demo-script.md)：面试或项目展示时的讲解顺序，适合配合本地 Demo 使用。
-4. [全栈设计规格](superpowers/specs/2026-07-15-agentflow-design.md)：完整产品设计、系统架构、数据模型、节点类型、执行语义和验收标准。
-5. [实现计划](superpowers/specs/2026-07-15-agentflow-implementation-plan.md)：开发拆解、工程顺序和落地计划。
+4. [可视化工作流 Agent](visual-workflow-agent.md)：画布 Agent 的模型与工具配置、预算、执行轨迹和安全边界。
+5. [全栈设计规格](superpowers/specs/2026-07-15-agentflow-design.md)：完整产品设计、系统架构、数据模型、节点类型、执行语义和验收标准。
+6. [实现计划](superpowers/specs/2026-07-15-agentflow-implementation-plan.md)：开发拆解、工程顺序和落地计划。
 
 ## 文档结构
 

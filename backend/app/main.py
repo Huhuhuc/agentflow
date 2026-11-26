@@ -81,6 +81,13 @@ def auth_config():
     return {"demo_mode":settings.demo_mode}
 
 
+@app.get("/api/v1/runtime/capabilities")
+def runtime_capabilities(user: User = Depends(current_user)):
+    return {"llm_mode": settings.llm_mode, "real_model_configured": bool(settings.openai_api_key),
+            "model": settings.openai_model, "tenant_id": user.tenant_id,
+            "workflow_agent_tools": ["get_order", "search_policy"]}
+
+
 @app.get("/api/v1/auth/me", response_model=UserOut)
 def me(user: User = Depends(current_user)):
     return user
