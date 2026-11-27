@@ -148,6 +148,8 @@ class ServiceCatalogue(Base):
     __tablename__ = "service_catalogues"
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
     revision: Mapped[int] = mapped_column(Integer, default=0)
+    retrieval_mode: Mapped[str] = mapped_column(String(20), default="lexical")
+    retrieval_abstention_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class PolicyIndex(Base):

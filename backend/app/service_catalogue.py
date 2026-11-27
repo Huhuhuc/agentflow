@@ -23,7 +23,8 @@ def lock_catalogue(db, tenant_id):
     if not marker:
         try:
             with db.begin_nested():
-                db.add(ServiceCatalogue(tenant_id=tenant_id, revision=0)); db.flush()
+                db.add(ServiceCatalogue(tenant_id=tenant_id, revision=0, retrieval_mode=settings.retrieval_mode,
+                                        retrieval_abstention_threshold=settings.retrieval_abstention_threshold)); db.flush()
         except IntegrityError:
             pass
     db.execute(update(ServiceCatalogue).where(ServiceCatalogue.tenant_id == tenant_id).values(revision=ServiceCatalogue.revision + 1))
@@ -107,6 +108,7 @@ def add_policy(db, tenant_id, payload):
 
 def database_snapshot(db, tenant_id, text, mode):
     snap = snapshot(text, mode)
+    catalogue = db.get(ServiceCatalogue, tenant_id)
     snap["orders"] = {o.order_id: o.data for o in db.scalars(select(ServiceOrder).where(ServiceOrder.tenant_id == tenant_id))}
     # Latest effective version wins. Inactive latest versions withdraw the document.
     rows = db.scalars(select(ServicePolicy).where(ServicePolicy.tenant_id == tenant_id, ServicePolicy.effective_from <= now()).order_by(ServicePolicy.slug, ServicePolicy.version.desc()))
@@ -125,7 +127,9 @@ def database_snapshot(db, tenant_id, text, mode):
                                   "topic": policy.topic, "order_status": policy.order_status, "policy_id": policy.id, "version": policy.version,
                                   "paragraph": index, "start": start, "end": min(start+800,len(paragraph))})
     retrieval_indexes = []
-    if settings.retrieval_mode == "hybrid":
+    retrieval_mode = catalogue.retrieval_mode if catalogue else settings.retrieval_mode
+    retrieval_threshold = catalogue.retrieval_abstention_threshold if catalogue else settings.retrieval_abstention_threshold
+    if retrieval_mode == "hybrid":
         policy_rows = [p for p in latest.values() if p.active]
         indexes = list(db.scalars(select(PolicyIndex).where(
             PolicyIndex.tenant_id == tenant_id,
@@ -152,7 +156,7 @@ def database_snapshot(db, tenant_id, text, mode):
         knowledge=knowledge,
         catalogue_type="tenant_database",
         knowledge_version="|".join(p.id for p in latest.values()),
-        retrieval={"requested_mode": settings.retrieval_mode, "effective_mode": "lexical", "threshold": settings.retrieval_abstention_threshold,
+        retrieval={"requested_mode": retrieval_mode, "effective_mode": "lexical", "threshold": retrieval_threshold,
                    "fallback_reason": None, "policy_indexes": [{k: v for k, v in item.items() if k != "mapped_chunks"} for item in retrieval_indexes]},
         retrieval_indexes=retrieval_indexes,
     )

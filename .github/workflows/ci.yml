@@ -38,3 +38,29 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+      - name: Build and start the full stack
+        run: docker compose up -d --build
+      - name: Verify API and frontend readiness
+        run: |
+          for attempt in $(seq 1 36); do
+            if curl --fail --silent http://localhost:8000/health/ready; then break; fi
+            if [ "$attempt" -eq 36 ]; then docker compose logs; exit 1; fi
+            sleep 5
+          done
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent http://localhost:8080/ >/dev/null; then exit 0; fi
+            if [ "$attempt" -eq 12 ]; then docker compose logs; exit 1; fi
+            sleep 5
+          done
+      - name: Show service diagnostics on failure
+        if: failure()
+        run: docker compose ps && docker compose logs --tail=200
+      - name: Stop Compose stack
+        if: always()
+        run: docker compose down -v

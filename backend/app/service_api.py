@@ -16,7 +16,7 @@ from .auth import current_user
 from .business_agent import Strict, order_ids, ticket_requested, validate_order_policy
 from .config import settings
 from .database import get_db
-from .models import AgentFeedback, AgentRun, AgentTicket, ServiceConversation, ServiceTask, ServiceTurn, ServiceAudit, ServiceTicketState, ServicePolicy, User
+from .models import AgentFeedback, AgentRun, AgentTicket, ServiceCatalogue, ServiceConversation, ServiceTask, ServiceTurn, ServiceAudit, ServiceTicketState, ServicePolicy, User
 from .service_catalogue import catalogue_out, seed_catalogue, import_orders, add_policy, database_snapshot, lock_catalogue
 
 router = APIRouter(prefix="/api/v1/service", tags=["Service conversations"])
@@ -59,6 +59,11 @@ class PolicyImport(Strict):
     topic: Literal["refund", "delivery"]
     order_status: Literal["delivered", "shipping"]
     effective_from: datetime | None = None
+
+
+class RetrievalSettings(Strict):
+    mode: Literal["lexical", "hybrid"]
+    abstention_threshold: float | None = Field(default=None, ge=0, le=1)
 
 
 def staff(user):
@@ -132,6 +137,26 @@ def schedule(tasks, run_id):
 @router.get("/catalogue")
 def catalogue(db: Session = Depends(get_db), user: User = Depends(current_user)):
     return {**catalogue_out(db, user.tenant_id), "real_model_configured": bool(settings.openai_api_key), "role": user.role, "execution_mode": settings.execution_mode}
+
+
+@router.get("/retrieval/settings")
+def retrieval_settings(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    config = db.get(ServiceCatalogue, user.tenant_id)
+    return {"mode": config.retrieval_mode if config else settings.retrieval_mode,
+            "abstention_threshold": config.retrieval_abstention_threshold if config else settings.retrieval_abstention_threshold,
+            "min_index_coverage": settings.retrieval_min_index_coverage,
+            "embedding_revision": settings.embedding_revision or None}
+
+
+@router.put("/retrieval/settings")
+def update_retrieval_settings(payload: RetrievalSettings, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    staff(user)
+    lock_catalogue(db, user.tenant_id)
+    config = db.get(ServiceCatalogue, user.tenant_id)
+    config.retrieval_mode = payload.mode
+    config.retrieval_abstention_threshold = payload.abstention_threshold
+    db.commit()
+    return retrieval_settings(db, user)
 
 
 @router.post("/catalogue/seed")

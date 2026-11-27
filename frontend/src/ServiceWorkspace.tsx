@@ -7,8 +7,9 @@ import './ServiceWorkspace.css'
 
 type Policy = { id: string; slug: string; title: string; text: string; version: number; topic: string; active: boolean; effective_from: string }
 type Catalogue = { orders: Record<string, unknown>[]; policies: Policy[]; real_model_configured: boolean; role: string; execution_mode: string }
+type RetrievalSettings = { mode: 'lexical' | 'hybrid'; abstention_threshold: number | null; min_index_coverage: number; embedding_revision: string | null }
 type Brief = { id: string; title: string; status: string; mode: string }
-type RetrievalEvent = { kind?: string; name?: string; output?: { retrieval?: string; fallback_reason?: string | null; abstained?: boolean; top_score?: number | null; duration_ms?: number } }
+type RetrievalEvent = { kind?: string; name?: string; output?: { retrieval?: string; fallback_reason?: string | null; abstained?: boolean; duration_ms?: number; audit?: { query?: string; requested_mode?: string; effective_mode?: string; candidate_policy_ids?: string[]; candidate_count?: number; evidence_ids?: string[]; top_score?: number | null; threshold?: number | null; index_revision?: string[]; fallback_reason?: string | null } } }
 type Task = Brief & { revision: number; conversation_id: string; context: unknown; messages: {sequence: number; text: string; answer: string; status: string}[]; audit: unknown[];
   run: { id: string; status: string; trace: RetrievalEvent[]; error_message?: string; duration_ms: number; token_used: number; result: {draft?: {title: string; summary: string}; evidence?: {id: string; title: string; text: string; source: string}[]} };
   ticket: { id: string; status: string; note: string; revision: number } | null }
@@ -20,6 +21,7 @@ export default function ServiceWorkspace() {
   const [items, setItems] = useState<Brief[]>([])
   const [task, setTask] = useState<Task | null>(null)
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
+  const [retrievalSettings, setRetrievalSettings] = useState<RetrievalSettings | null>(null)
   const [text, setText] = useState('我要申请退款')
   const [reply, setReply] = useState('')
   const [mode, setMode] = useState('mock')
@@ -46,6 +48,7 @@ export default function ServiceWorkspace() {
     const target = id || rows[0]?.id
     if (target) { const value: Task = await api('/service/tasks/' + target); selected.current = target; setTask(value); localStorage.setItem('service_selected_task', target) }
     setCatalogue(await api('/service/catalogue'))
+    setRetrievalSettings(await api('/service/retrieval/settings'))
   }
   useEffect(() => { void (async () => {
     const rows: Brief[] = await api('/service/tasks')
@@ -90,7 +93,7 @@ export default function ServiceWorkspace() {
         {task.status === 'failed' && <button disabled={busy} onClick={() => void taskAction('resume')}>从检查点重试</button>}
         {!['confirmed','cancelled'].includes(task.status) && <button disabled={busy} onClick={() => void taskAction('cancel')}>取消任务</button>}
         <details className="agent-trace"><summary>引用依据（当前运行快照）</summary>{task.run.result.evidence?.map(e => <article className="agent-evidence" key={e.id}><b>{e.title}</b><p>{e.text}</p><code>{e.source}</code></article>)}</details>
-        {retrievalEvents.length > 0 && <section className="service-retrieval-status"><h4>政策检索状态</h4>{retrievalEvents.map((event, index) => <p key={index}><b>{event.output?.retrieval === 'hybrid' ? 'Hybrid' : event.output?.retrieval === 'lexical_fallback' ? '词法回退' : '词法'}</b>{event.output?.abstained ? ' · 已拒答' : ''}{event.output?.fallback_reason ? ` · 原因：${event.output.fallback_reason}` : ''}{event.output?.duration_ms != null ? ` · ${event.output.duration_ms} ms` : ''}</p>)}</section>}
+        {retrievalEvents.length > 0 && <section className="service-retrieval-status"><h4>政策检索状态</h4>{retrievalEvents.map((event, index) => <article key={index}><p><b>{event.output?.retrieval === 'hybrid' ? 'Hybrid' : event.output?.retrieval === 'lexical_fallback' ? '词法回退' : '词法'}</b>{event.output?.abstained ? ' · 已拒答' : ''}{event.output?.fallback_reason ? ` · 原因：${event.output.fallback_reason}` : ''}{event.output?.duration_ms != null ? ` · ${event.output.duration_ms} ms` : ''}</p>{event.output?.audit && <p className="service-muted">查询：{event.output.audit.query} · 候选 {event.output.audit.candidate_count ?? 0} 条 · 命中 {event.output.audit.evidence_ids?.join('、') || '无'} · Top 分数 {event.output.audit.top_score ?? '无'} · 阈值 {event.output.audit.threshold ?? '关闭'} · 索引 {event.output.audit.index_revision?.join(', ') || '无'} · 请求 {event.output.audit.requested_mode} / 生效 {event.output.audit.effective_mode}</p>}</article>)}</section>}
         <details className="agent-trace"><summary>执行轨迹 · {task.run.duration_ms} ms · {task.run.token_used} 已记录 tokens</summary><pre>{JSON.stringify(task.run.trace,null,2)}</pre></details>
         <details className="agent-trace"><summary>审核与操作记录</summary><pre>{JSON.stringify(task.audit,null,2)}</pre></details>
       </section>}
@@ -100,6 +103,13 @@ export default function ServiceWorkspace() {
       <section className="agent-card"><h3>发布政策版本</h3><form onSubmit={e => {e.preventDefault();void perform(async () => {await api('/service/policies',{method:'POST',body:JSON.stringify({slug,title:policyTitle,text:body,topic,order_status:topic==='refund'?'delivered':'shipping',effective_from:effective?new Date(effective).toISOString():null})});await refresh()})}}>
         <label>文档标识<input required pattern="[a-z][a-z0-9-]{1,79}" value={slug} onChange={e => setSlug(e.target.value)} disabled={!isStaff}/></label><label>标题<input required minLength={2} maxLength={150} value={policyTitle} onChange={e => setPolicyTitle(e.target.value)} disabled={!isStaff}/></label><label>适用范围<select value={topic} onChange={e => setTopic(e.target.value)} disabled={!isStaff}><option value="refund">退款 · 已签收订单</option><option value="delivery">配送 · 运输中订单</option></select></label><label>生效时间（留空立即生效）<input type="datetime-local" value={effective} onChange={e=>setEffective(e.target.value)} disabled={!isStaff}/></label>
         <label>导入 Markdown / TXT<input type="file" accept=".md,.txt,text/plain" disabled={!isStaff} onChange={e => {const file=e.target.files?.[0];if(file)void perform(async()=>{if(file.size>90000)throw new Error('文件过大');setBody(await file.text())});e.target.value=''}}/></label><label>政策正文<textarea required minLength={10} maxLength={30000} rows={6} value={body} onChange={e => setBody(e.target.value)} disabled={!isStaff}/></label><button className="primary" disabled={busy || !isStaff}>发布新版本</button></form></section></div>
+      <section className="agent-card"><h3>检索策略</h3>{retrievalSettings && <form onSubmit={e => {e.preventDefault(); const threshold = (e.currentTarget.elements.namedItem('abstention_threshold') as HTMLInputElement).value; void perform(async () => {
+        await api('/service/retrieval/settings',{method:'PUT',body:JSON.stringify({mode:retrievalSettings.mode,abstention_threshold:threshold===''?null:Number(threshold)})})
+        await refresh()
+      })}}><label>检索模式<select value={retrievalSettings.mode} disabled={!isStaff} onChange={e=>setRetrievalSettings({...retrievalSettings,mode:e.target.value as RetrievalSettings['mode']})}><option value="lexical">词法（默认）</option><option value="hybrid">Hybrid（需索引就绪）</option></select></label>
+        <label>拒答阈值（留空关闭）<input name="abstention_threshold" type="number" min="0" max="1" step="0.01" defaultValue={retrievalSettings.abstention_threshold ?? ''} disabled={!isStaff}/></label>
+        <p className="service-muted">索引覆盖要求 {retrievalSettings.min_index_coverage} · Embedding revision {retrievalSettings.embedding_revision ?? '未配置'}。索引缺失或模型未配置时，Hybrid 会记录回退并使用词法检索。</p>
+        <button disabled={busy || !isStaff}>保存检索设置</button></form>}</section>
       <section className="agent-card"><h3>政策历史</h3>{catalogue?.policies.map(policy=><article className="agent-evidence" key={policy.id}><b>{policy.title} · {policy.slug} · v{policy.version}</b><p>{policy.active?'未下线':'已下线'} · {new Date(policy.effective_from).toLocaleString()} 生效</p><details><summary>查看原文</summary><pre>{policy.text}</pre></details>{isStaff&&<><button disabled={busy} onClick={()=>{setSlug(policy.slug);setPolicyTitle(policy.title);setBody(policy.text);setTopic(policy.topic);setEffective('')}}>基于此版编辑</button><button disabled={busy||!policy.active} onClick={()=>void perform(async()=>{await api('/service/policies/'+policy.id+'/withdraw',{method:'POST'});await refresh()})}>下线此版本</button></>}</article>)}</section>
     </>}
     {tab === 'evaluation' && <><ServiceExperiments/><details className="agent-card"><summary>导入已有离线报告</summary><BusinessEvaluation/></details></>}

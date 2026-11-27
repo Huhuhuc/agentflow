@@ -1,0 +1,48 @@
+name: AgentFlow local scale smoke
+
+on:
+  workflow_dispatch:
+
+jobs:
+  scale-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install smoke test dependencies
+        run: python -m pip install -r backend/requirements.txt PyYAML==6.0.3
+      - name: Validate scale compose configuration
+        run: docker compose -p agentflow-scale-demo -f deploy/compose.scale.yml config --quiet
+      - name: Run focused tests
+        working-directory: backend
+        run: python -m pytest -q tests/test_observability.py tests/test_scale_config.py
+      - name: Start isolated scale demo
+        run: docker compose -p agentflow-scale-demo -f deploy/compose.scale.yml up -d --build
+      - name: Wait for API and web readiness
+        shell: bash
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:8081/health/ready >/dev/null \
+              && curl --fail --silent http://localhost:8082/ >/dev/null; then exit 0; fi
+            if [ "$attempt" -eq 60 ]; then exit 1; fi
+            sleep 3
+          done
+      - name: Run local synthetic scale smoke
+        working-directory: backend
+        run: python -m evaluation.scale_smoke
+      - name: Print diagnostics on failure
+        if: failure()
+        run: docker compose -p agentflow-scale-demo -f deploy/compose.scale.yml ps && docker compose -p agentflow-scale-demo -f deploy/compose.scale.yml logs --tail=250
+      - name: Upload smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentflow-scale-smoke
+          path: backend/evaluation/reports/scale-smoke-2026-11-27.*
+          if-no-files-found: warn
+      - name: Stop isolated scale demo
+        if: always()
+        run: docker compose -p agentflow-scale-demo -f deploy/compose.scale.yml down -v

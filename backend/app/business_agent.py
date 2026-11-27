@@ -212,7 +212,9 @@ def run_business(db: Session, run: AgentRun, adapter=None, lease_token=None):
                         if call["name"] == "search_policy":
                             retrieval_abstained = bool(output.get("abstained"))
                     except (ValueError, TypeError) as exc: output = {"error": str(exc)}
-                    trace.append({"step": step, "kind": "tool", "name": call["name"], "arguments": call["arguments"], "output": output, "status": "failed" if "error" in output else "success"})
+                    audit = output.pop("_audit", None) if isinstance(output, dict) else None
+                    trace_output = {**output, **({"audit": audit} if audit else {})} if isinstance(output, dict) else output
+                    trace.append({"step": step, "kind": "tool", "name": call["name"], "arguments": call["arguments"], "output": trace_output, "status": "failed" if isinstance(output, dict) and "error" in output else "success"})
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(output, ensure_ascii=False)})
             else:
                 result = Result.model_validate(response.get("result", {})).model_dump()

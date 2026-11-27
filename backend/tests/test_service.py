@@ -4,7 +4,8 @@ import pytest
 from sqlalchemy import select
 from test_agent import store, client
 from app.auth import create_token
-from app.models import Tenant, User, ServiceTurn, ServiceOrder
+from app.models import Tenant, User, ServiceTurn, ServiceOrder, ServiceCatalogue
+from app.service_catalogue import database_snapshot
 
 
 @pytest.fixture
@@ -121,3 +122,20 @@ def test_tenant_and_role_boundaries(service, store):
     assert c.get("/api/v1/service/tasks/"+task["id"],headers=oh).status_code == 404
     assert c.post("/api/v1/service/tasks/"+task["id"]+"/confirm",headers=vh,json={"revision":0}).status_code == 403
     assert c.post("/api/v1/service/catalogue/seed",headers=vh).status_code == 403
+
+
+def test_retrieval_settings_are_tenant_scoped(service, store):
+    c, h = service
+    path = "/api/v1/service/retrieval/settings"
+    assert c.get(path, headers=h).json()["mode"] == "lexical"
+    saved = c.put(path, headers=h, json={"mode":"hybrid","abstention_threshold":0.42})
+    assert saved.status_code == 200 and saved.json()["mode"] == "hybrid"
+    assert saved.json()["abstention_threshold"] == 0.42
+    assert c.put(path, headers=h, json={"mode":"hybrid","abstention_threshold":1.1}).status_code == 422
+    db = store[0]
+    other_tenant = Tenant(name="Retrieval isolation"); db.add(other_tenant); db.flush()
+    other = User(tenant_id=other_tenant.id,email="retrieval-other@test.dev",name="Other",password_hash="unused",role="admin")
+    db.add(other); db.commit()
+    other_headers = {"Authorization":"Bearer "+create_token(other)}
+    assert c.get(path, headers=other_headers).json()["mode"] == "lexical"
+    assert database_snapshot(db, store[2].tenant_id, "A101 退款", "mock")["retrieval"]["threshold"] == 0.42

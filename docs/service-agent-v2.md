@@ -39,7 +39,9 @@
 
 运行选择当时已生效的最高版本；最高有效版本下线时撤回该文档，不自动恢复旧版。尚未到生效时间的新版本不影响当前任务。
 
-正文按段落和800字符块切分，保留段落号、块内位置、文档ID和版本。默认检索为主题筛选加字符bigram排序，最多返回5块。配置 `RETRIEVAL_MODE=hybrid` 后，只有当前快照内 ready、revision 匹配且能映射到原文证据的索引才参与融合；缺索引或映射失败会标记 `lexical_fallback`。长文本Mock汇总会截断，不能据此声称自动解释了全部政策。离线 BGE 结果仍是独立合成数据实验，不是业务准确率。
+正文按段落和800字符块切分，保留段落号、块内位置、文档ID和版本。默认检索为主题筛选加字符bigram排序，最多返回5块。管理员可在「订单与政策 / 检索策略」为当前租户启用 Hybrid 并设置可选拒答阈值；系统级 `RETRIEVAL_MODE` 作为租户首次创建设置时的默认值。Hybrid 只有在当前快照内索引 ready、revision 匹配且能映射到原文证据时才参与融合；缺索引或映射失败会记录 `lexical_fallback` 并继续词法检索。低于已配置阈值时不向模型提供政策结果，服务端拒绝生成回答或工单草稿。长文本Mock汇总会截断，不能据此声称自动解释了全部政策。离线 BGE 结果仍是独立合成数据实验，不是业务准确率。
+
+每次检索轨迹记录查询、请求/生效模式、候选政策与证据 ID、索引 revision、top 分数、阈值、耗时、拒答状态和回退原因。top 分数与阈值仅保存在服务端运行轨迹，不会传给模型；运行详情按租户鉴权后可查看。
 
 每次运行把可用订单和政策版本保存为快照。确认工单时重新核对订单内容和被引用政策块；订单更新、政策改版或下线会拒绝旧草稿。此时发送“请按最新资料重新核对”，审核新的结果。人工修改的说明也保存在审计记录中。
 
@@ -75,11 +77,11 @@ Docker Compose已配置PostgreSQL/Redis/API/worker/web，以及模型配置向wo
 
 ## 数据库升级、CI和登录
 
-app.migrations提供001_core、002_service两个版本化增量建表步骤，并在schema_versions登记。新库和已有旧库均可升级，重复升级保持幂等；已有表缺少必要字段时拒绝自动登记。当前迁移只涉及新增表，未来字段变更必须编写新的迁移操作，不会自动修改旧列。
+app.migrations提供001_core至004_tenant_retrieval_settings版本化升级步骤，并在schema_versions登记。004仅为已有service_catalogues表补充租户检索配置列；新库和已有旧库均可升级，重复升级保持幂等；其他已有表缺少必要字段时拒绝自动登记。未来字段变更必须编写新的迁移操作，不会自动改写旧列。
 
     .\.venv\Scripts\python.exe -m app.migrations
 
-GitHub Actions配置后端回归、前端构建，以及PostgreSQL服务下的数据库升级/并发领取检查。上传后云端后端检查已通过，包含PostgreSQL迁移与并发领取专项；本机无Docker/PostgreSQL，对应本地测试跳过。完整Compose及真实Redis/Celery部署仍待验收。
+GitHub Actions配置后端回归、前端构建、PostgreSQL服务下的数据库升级/并发领取检查，并构建启动完整Compose栈后探测API和Web服务。本机无Docker，完整Compose启动验收需在CI运行后确认；真实模型仍需提供单独配置。
 
 /health/live检查进程，/health/ready检查数据库和Celery模式下的Redis；后者不证明所有worker在线。
 

@@ -74,18 +74,28 @@ def search_policy(query, items, snapshot, db, tenant_id):
         "abstained": False,
         "duration_ms": 0,
     }
+    audit = {"query": query, "requested_mode": snapshot.get("retrieval", {}).get("requested_mode", "lexical"),
+             "candidate_policy_ids": list(dict.fromkeys(item.get("policy_id") for item in items if item.get("policy_id"))),
+             "candidate_count": len(items), "threshold": snapshot.get("retrieval", {}).get("threshold"),
+             "top_score": None, "index_revision": [], "evidence_ids": []}
     if snapshot.get("retrieval", {}).get("requested_mode", settings.retrieval_mode) != "hybrid":
         result["duration_ms"] = int((time.perf_counter() - start) * 1000)
+        audit.update(effective_mode="lexical", evidence_ids=[items[i]["id"] for i in lexical[:5]])
+        result["_audit"] = audit
         return lexical[:5], result
 
     policy_ids = list(dict.fromkeys(item.get("policy_id") for item in items if item.get("policy_id")))
     if not items or not policy_ids:
         result["duration_ms"] = int((time.perf_counter() - start) * 1000)
+        audit.update(effective_mode="lexical", evidence_ids=[])
+        result["_audit"] = audit
         return [], result
     selected, reason = _mapped_indexes(snapshot, policy_ids)
     if reason:
         result.update(retrieval="lexical_fallback", fallback_reason=reason)
         result["duration_ms"] = int((time.perf_counter() - start) * 1000)
+        audit.update(effective_mode="lexical_fallback", evidence_ids=[items[i]["id"] for i in lexical[:5]])
+        result["_audit"] = audit
         return lexical[:5], result
 
     try:
@@ -141,8 +151,14 @@ def search_policy(query, items, snapshot, db, tenant_id):
             result["abstained"] = True
             ranked = []
         result["duration_ms"] = int((time.perf_counter() - start) * 1000)
+        audit.update(effective_mode="hybrid", evidence_ids=[] if result["abstained"] else [items[i]["id"] for i in ranked],
+                     top_score=top_score, index_revision=sorted(set(index_revisions)))
+        result["_audit"] = audit
         return ranked, result
     except Exception as exc:
         result.update(retrieval="lexical_fallback", fallback_reason=type(exc).__name__)
         result["duration_ms"] = int((time.perf_counter() - start) * 1000)
+        audit.update(effective_mode="lexical_fallback", evidence_ids=[items[i]["id"] for i in lexical[:5]],
+                     fallback_reason=type(exc).__name__)
+        result["_audit"] = audit
         return lexical[:5], result

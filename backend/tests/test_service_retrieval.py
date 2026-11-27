@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.business_agent import invoke
 from app.business_agent import run_business
 from app.config import settings
-from app.models import AgentFeedback, AgentRun, PolicyIndex, ServicePolicy
+from app.models import AgentFeedback, AgentRun, PolicyIndex, ServiceCatalogue, ServicePolicy
 from app.policy_index import claim, enqueue, finish
 from app.service_catalogue import database_snapshot, seed_catalogue
 from test_agent import store
@@ -30,6 +30,9 @@ def tenant_snapshot(store, monkeypatch):
     monkeypatch.setattr(settings, "embedding_revision", "fixture-retrieval-v1")
     monkeypatch.setattr(settings, "retrieval_abstention_threshold", None)
     monkeypatch.setattr("app.business_retrieval._embedder", lambda *_: FakeEmbedder())
+    db.get(ServiceCatalogue, user.tenant_id).retrieval_mode = "hybrid"
+    db.get(ServiceCatalogue, user.tenant_id).retrieval_abstention_threshold = None
+    db.commit()
     db.expire_all()
     check = db.get(PolicyIndex, index.id)
     assert check.status == "ready" and check.model_revision == "fixture-retrieval-v1", (check.status, check.model_revision)
@@ -58,6 +61,8 @@ def test_missing_index_is_explicit_lexical_fallback(store, monkeypatch):
     seed_catalogue(db, user.tenant_id)
     monkeypatch.setattr(settings, "retrieval_mode", "hybrid")
     monkeypatch.setattr(settings, "embedding_revision", "fixture-retrieval-v1")
+    db.get(ServiceCatalogue, user.tenant_id).retrieval_mode = "hybrid"
+    db.commit()
     snapshot = database_snapshot(db, user.tenant_id, "A101 退款", "mock")
     result = invoke("search_policy", {"query": "退款"}, snapshot, {}, db, user.tenant_id)
     assert result["retrieval"] == "lexical_fallback"
@@ -137,3 +142,40 @@ def test_embedding_timeout_falls_back_to_lexical(tenant_snapshot, monkeypatch):
     assert result["fallback_reason"] == "TimeoutError"
     import time
     time.sleep(0.06)
+
+
+def test_lexical_and_hybrid_end_to_end_keep_same_citations_and_audit_in_trace(tenant_snapshot):
+    from app.business_agent import mock_turn, run_business
+    db, user, _ = tenant_snapshot
+    catalogue = db.get(ServiceCatalogue, user.tenant_id)
+    catalogue.retrieval_mode = "lexical"
+    db.commit()
+    lexical_snapshot = database_snapshot(db, user.tenant_id, "A101 退款", "mock")
+    catalogue.retrieval_mode = "hybrid"
+    db.commit()
+    hybrid_snapshot = database_snapshot(db, user.tenant_id, "A101 退款", "mock")
+    observed_tool_messages = []
+
+    def adapter(messages, snap):
+        observed_tool_messages.extend(message["content"] for message in messages if message["role"] == "tool")
+        return mock_turn(messages, snap)
+
+    runs = []
+    for snap in (lexical_snapshot, hybrid_snapshot):
+        feedback = AgentFeedback(tenant_id=user.tenant_id, text="A101 退款", version="retrieval-e2e-v1")
+        db.add(feedback); db.flush()
+        run = AgentRun(tenant_id=user.tenant_id, feedback_id=feedback.id, snapshot=snap)
+        db.add(run); db.commit()
+        runs.append(run_business(db, run, adapter=adapter))
+
+    assert runs[0].result["evidence_ids"] == runs[1].result["evidence_ids"]
+    assert runs[0].result["next_action"] == runs[1].result["next_action"] == "answer"
+    lexical_event = next(t for t in runs[0].trace if t.get("name") == "search_policy")
+    hybrid_event = next(t for t in runs[1].trace if t.get("name") == "search_policy")
+    assert lexical_event["output"]["audit"]["effective_mode"] == "lexical"
+    assert hybrid_event["output"]["audit"]["effective_mode"] == "hybrid"
+    assert hybrid_event["output"]["audit"]["query"].strip().endswith("退款")
+    assert hybrid_event["output"]["audit"]["evidence_ids"] == [e for e in runs[1].result["evidence_ids"] if e != "order-A101"]
+    assert hybrid_event["output"]["audit"]["top_score"] is not None
+    assert hybrid_event["output"]["audit"]["index_revision"] == ["fixture-retrieval-v1"]
+    assert all("top_score" not in message and '"audit"' not in message for message in observed_tool_messages)

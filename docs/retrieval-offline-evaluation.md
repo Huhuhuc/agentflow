@@ -40,4 +40,19 @@ python -m evaluation.retrieval_benchmark `
 
 ## 后续有效验证
 
-下一步应由非实现者复核查询、标准答案和无答案标签，扩大独立政策组与缺失知识类型，再对同一资料快照进行多次运行。完成标签复核和数据扩展前，这份报告适合作为工程实现演示与问题定位样例，不应作为线上质量承诺或简历中的业务准确率。
+评测标签还没有独立复核。可从 `backend` 目录导出不带 answerable、目标政策组或 split 标签的盲审包：
+
+```powershell
+python -m evaluation.retrieval_review --export evaluation/reviews/reviewer-a.json --reviewer-id reviewer-a
+python -m evaluation.retrieval_review --export evaluation/reviews/reviewer-b.json --reviewer-id reviewer-b
+```
+
+两位复核者应分别填写全部 36 条查询的 `answerable`、`relevant_document_ids`、`rationale`，并填写带时区的 `reviewed_at`。完成后分别校验，再比较逐条一致率和分歧：
+
+```powershell
+python -m evaluation.retrieval_review --validate evaluation/reviews/reviewer-a.json
+python -m evaluation.retrieval_review --validate evaluation/reviews/reviewer-b.json
+python -m evaluation.retrieval_review --compare evaluation/reviews/reviewer-a.json evaluation/reviews/reviewer-b.json --output evaluation/reviews/agreement.json
+```
+
+校验器固定来源数据哈希，要求复核覆盖完整、答案证据 ID 属于冻结政策，并拒绝自行修改的资料。分歧报告不自动改写原始基准；应先人工裁定并发布新数据集版本，再扩展独立政策组与缺失知识类型、保护测试集，最后对同一资料快照运行多次。完成双人复核和数据扩展前，当前报告只适合工程演示和问题定位，不应作为线上质量承诺或简历中的业务准确率。
