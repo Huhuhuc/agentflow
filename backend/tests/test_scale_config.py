@@ -1,12 +1,45 @@
 from pathlib import Path
 from uuid import uuid4
+import json
+import sys
 
 import yaml
+import pytest
 
 from evaluation import scale_smoke
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "compose.scale.yml"
+
+
+def test_workflow_uploads_only_current_attempt_report():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/scale-smoke.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["scale-smoke"]["steps"]
+    command = next(s["run"] for s in steps if s.get("name") == "Run local synthetic scale smoke")
+    upload = next(s["with"] for s in steps if s.get("name") == "Upload smoke report")
+    folder = '${{ runner.temp }}/scale-smoke-${{ github.run_id }}-${{ github.run_attempt }}'
+    assert f'--output "{folder}/report.json"' in command
+    assert upload["path"] == folder + "/report.*"
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_smoke_cli_preserves_historical_reports_and_writes_failures(tmp_path, monkeypatch, passed):
+    historical = tmp_path / "historical.json"
+    historical.write_text('{"historical":true}', encoding="utf-8")
+    output = tmp_path / "current-attempt" / "report.json"
+    report = {"passed": passed, "error_count": 0 if passed else 1}
+    monkeypatch.setattr(scale_smoke, "run", lambda *args: report)
+    monkeypatch.setattr(sys, "argv", ["scale_smoke", "--output", str(output)])
+    with pytest.raises(SystemExit) as result:
+        scale_smoke.main()
+    assert result.value.code == (0 if passed else 1)
+    assert json.loads(output.read_text(encoding="utf-8")) == report
+    assert output.with_suffix(".md").exists()
+    assert historical.read_text(encoding="utf-8") == '{"historical":true}'
+    monkeypatch.setattr(scale_smoke, "run", lambda *args: pytest.fail("must not run when output exists"))
+    with pytest.raises(SystemExit) as duplicate:
+        scale_smoke.main()
+    assert duplicate.value.code == 2
 
 
 def test_scale_compose_has_two_private_apis_and_split_workers():

@@ -32,7 +32,7 @@ jobs:
           done
       - name: Run local synthetic scale smoke
         working-directory: backend
-        run: python -m evaluation.scale_smoke
+        run: python -m evaluation.scale_smoke --output "${{ runner.temp }}/scale-smoke-${{ github.run_id }}-${{ github.run_attempt }}/report.json"
       - name: Print diagnostics on failure
         if: failure()
         run: docker compose -p agentflow-scale-demo -f deploy/compose.scale.yml ps && docker compose -p agentflow-scale-demo -f deploy/compose.scale.yml logs --tail=250
@@ -40,8 +40,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: agentflow-scale-smoke
-          path: backend/evaluation/reports/scale-smoke-2026-11-27.*
+          name: agentflow-scale-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/scale-smoke-${{ github.run_id }}-${{ github.run_attempt }}/report.*
           if-no-files-found: warn
       - name: Stop isolated scale demo
         if: always()
