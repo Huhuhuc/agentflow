@@ -42,7 +42,7 @@ def execute_agent_background(run_id: str):
 
 @router.get("/capabilities")
 def capabilities(_: User = Depends(current_user)):
-    return {"real_model_configured": bool(settings.openai_api_key), "tools": tool_definitions(), "knowledge": RELEASE_NOTES, "knowledge_type": "retained synthetic demo notes; lexical retrieval", "external_ticketing": False}
+    return {"real_model_configured": bool(settings.openai_api_key), "tools": tool_definitions(), "knowledge": RELEASE_NOTES, "knowledge_type": "demo notes by default; optional tenant library with exact version and lexical retrieval", "external_ticketing": False}
 
 
 @router.get("/feedbacks")
@@ -69,6 +69,9 @@ def create_run(payload: RunCreate, tasks: BackgroundTasks, db: Session = Depends
     if payload.mode == "openai" and not settings.openai_api_key:
         raise HTTPException(422, "Configure OPENAI_API_KEY before selecting real model mode")
     run = AgentRun(tenant_id=user.tenant_id, feedback_id=feedback.id, snapshot=make_snapshot(feedback.text, feedback.version, payload.mode))
+    if payload.knowledge_base_id:
+        from .feedback_library import freeze
+        run.snapshot.update(freeze(db, user, payload.knowledge_base_id, feedback.version))
     db.add(run)
     db.commit()
     db.refresh(run)

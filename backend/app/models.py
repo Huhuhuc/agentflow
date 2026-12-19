@@ -276,3 +276,24 @@ class ServiceExperiment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
 
+
+
+class FeedbackLibrary(Base):
+    __tablename__ = "feedback_libraries"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    active: Mapped[bool] = mapped_column(default=True)
+
+
+class FeedbackDocument(Base):
+    __tablename__ = "feedback_documents"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    library_id: Mapped[str] = mapped_column(ForeignKey("feedback_libraries.id"), index=True)
+    filename: Mapped[str] = mapped_column(String(180))
+    version: Mapped[str] = mapped_column(String(80))
+    digest: Mapped[str] = mapped_column(String(64))
+    chunks: Mapped[list] = mapped_column(JSON, deferred=True)
+    chunk_count: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    active: Mapped[bool] = mapped_column(default=True)

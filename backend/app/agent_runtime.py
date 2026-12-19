@@ -63,7 +63,7 @@ def mock_turn(messages: list[dict], snapshot: dict) -> dict:
     category, owner = classify_rule(source["text"])
     tool_messages = [m for m in messages if m["role"] == "tool"]
     if not tool_messages:
-        return {"calls": [{"id": "notes", "name": "search_release_notes", "arguments": {"query": source["text"], "version": source["version"]}}, {"id": "similar", "name": "find_similar_feedback", "arguments": {"query": source["text"]}}], "tokens": 0, "attempts": 0}
+        return {"calls": [{"id": "notes", "name": "search_release_notes", "arguments": {"query": source["text"][:500], "version": source["version"]}}, {"id": "similar", "name": "find_similar_feedback", "arguments": {"query": source["text"][:500]}}], "tokens": 0, "attempts": 0}
     observations = [json.loads(m["content"]) for m in tool_messages]
     notes = [n for item in observations for n in item.get("results", []) if n["id"].startswith("note-")]
     drafts = [item["draft"] for item in observations if "draft" in item]
@@ -162,7 +162,7 @@ def run_agent(db: Session, run: AgentRun, turn: Callable | None = None) -> Agent
                             raise ValueError("Final response and draft are inconsistent")
                     else:
                         draft = None
-                    run.result = {**result, "draft": draft, "evidence": list(evidence.values()), "demo_data": True}
+                    run.result = {**result, "draft": draft, "evidence": list(evidence.values()), "demo_data": "knowledge_base_id" not in snapshot}
                     run.status = "awaiting_confirmation" if draft else "needs_information"
                     break
             except Exception as exc:

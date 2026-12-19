@@ -61,6 +61,9 @@ def test_idempotent_creation_and_stale_messages(service, store):
     key = str(uuid.uuid4())
     one, two = start(service, key=key), start(service, key=key)
     assert one["id"] == two["id"]
+    receipts = "/api/v1/service/receipts/"
+    assert c.get(receipts+key, headers=h).json() == {"task_id":one["id"]}
+    assert c.get(receipts+key, params={"task_id":one["id"]}, headers=h).json() == {"task_id":None}
     assert c.post("/api/v1/service/tasks",headers=h,json={"text":"不同任务","request_key":key}).status_code == 409
     path = "/api/v1/service/tasks/"+one["id"]+"/messages"
     payload = {"text":"A101","revision":0,"request_key":str(uuid.uuid4())}
@@ -68,6 +71,7 @@ def test_idempotent_creation_and_stale_messages(service, store):
     second = c.post(path,headers=h,json=payload)
     assert first.status_code == second.status_code == 202
     assert len(second.json()["messages"]) == 2
+    assert c.get(receipts+payload["request_key"], params={"task_id":one["id"]}, headers=h).json()["task_id"] == one["id"]
     payload["request_key"] = str(uuid.uuid4())
     assert c.post(path,headers=h,json=payload).status_code == 409
 
@@ -118,6 +122,9 @@ def test_tenant_and_role_boundaries(service, store):
     oh = {"Authorization":"Bearer "+create_token(other)}
     vh = {"Authorization":"Bearer "+create_token(viewer)}
     assert c.get("/api/v1/service/tasks",headers=oh).json() == []
+    key = str(uuid.uuid4())
+    start(service, key=key)
+    assert c.get("/api/v1/service/receipts/"+key, headers=oh).json() == {"task_id":None}
     assert c.get("/api/v1/service/catalogue",headers=oh).json()["orders"] == []
     assert c.get("/api/v1/service/tasks/"+task["id"],headers=oh).status_code == 404
     assert c.post("/api/v1/service/tasks/"+task["id"]+"/confirm",headers=vh,json={"revision":0}).status_code == 403

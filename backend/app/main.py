@@ -19,6 +19,7 @@ from .schemas import ExecutionLogOut, ExecutionOut, ExecutionRequest, LoginReque
 from .seed import seed
 from .worker import execute_workflow_task
 from .agent_api import router as agent_router
+from .feedback_library import router as library_router
 from .business_api import router as business_router
 from .service_api import router as service_router
 from .service_experiments import router as experiment_router
@@ -42,6 +43,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, version="1.0.0", lifespan=lifespan)
+app.include_router(library_router)
 app.include_router(agent_router)
 app.include_router(business_router)
 app.include_router(service_router)

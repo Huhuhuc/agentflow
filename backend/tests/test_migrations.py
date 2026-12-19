@@ -10,7 +10,7 @@ def test_fresh_and_repeated_upgrade_preserves_rows(tmp_path):
     upgrade(engine)
     with engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT name FROM tenants WHERE id='kept'").scalar()=="Existing tenant"
-        assert set(connection.scalars(select(version_table.c.version)))=={"001_core","002_service","003_policy_indexes","004_tenant_retrieval_settings"}
+        assert set(connection.scalars(select(version_table.c.version)))=={"001_core","002_service","003_policy_indexes","004_tenant_retrieval_settings","005_feedback_library"}
         assert "service_tasks" in inspect(connection).get_table_names()
         assert {"retrieval_mode", "retrieval_abstention_threshold"} <= {c["name"] for c in inspect(connection).get_columns("service_catalogues")}
     engine.dispose()

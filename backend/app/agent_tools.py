@@ -34,7 +34,7 @@ ARGUMENTS = {
     "draft_feedback_ticket": DraftTicket,
 }
 DESCRIPTIONS = {
-    "search_release_notes": "Search demo release notes by query and exact version. Returns source IDs and excerpts. Empty results mean missing evidence.",
+    "search_release_notes": "Search the selected release library by query and exact version. Returns source IDs and excerpts. Empty results mean missing evidence.",
     "find_similar_feedback": "Find similar reports in the current tenant. Results are unverified user reports, not confirmed facts.",
     "draft_feedback_ticket": "Prepare a ticket draft using retrieved evidence IDs. Does NOT create or send a ticket. Human confirmation is required.",
 }
@@ -44,13 +44,18 @@ def tool_definitions() -> list[dict]:
     return [{"type": "function", "function": {"name": name, "description": DESCRIPTIONS[name], "parameters": schema.model_json_schema()}} for name, schema in ARGUMENTS.items()]
 
 
-def invoke_tool(name: str, arguments: dict, db: Session, tenant_id: str, feedback_id: str, version: str, evidence: dict[str, dict], notes: list[dict] | None = None) -> dict[str, Any]:
+def invoke_tool(name: str, arguments: dict, db: Session, tenant_id: str, feedback_id: str, version: str, evidence: dict[str, dict], notes: list[dict] | dict | None = None) -> dict[str, Any]:
     if name not in ARGUMENTS:
         raise ValueError(f"Unknown tool: {name}")
     payload = ARGUMENTS[name].model_validate(arguments)
     if name == "search_release_notes":
         if payload.version != version:
             raise ValueError("Release-note version must match the submitted feedback")
+        if isinstance(notes, dict):
+            from .feedback_library import search
+            results = search(db, tenant_id, notes, version, payload.query)
+            evidence.update({row["id"]: row for row in results})
+            return {"results": results, "retrieval": "lexical_rerank", "demo_data": False}
         ranked = sorted((notes if notes is not None else RELEASE_NOTES), key=lambda n: overlap(payload.query, n["title"] + n["text"]), reverse=True)
         candidates = [(n, overlap(payload.query, n["title"] + n["text"])) for n in ranked if n["version"] == version]
         best = max((score for _, score in candidates), default=0)

@@ -4,6 +4,7 @@ import '@xyflow/react/dist/style.css'
 import { Activity, BarChart3, Blocks, Bot, CheckCircle2, ChevronRight, CirclePlay, Clock3, FileStack, LayoutDashboard, LogOut, Search, Settings, Sparkles, Workflow as WorkflowIcon, Zap } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, bootstrapSession, BASE } from './api'
+import { ApiError } from './requestState'
 import './App.css'
 import './FlowNode.css'
 import './AgentNode.css'
@@ -151,10 +152,20 @@ function App() {
   const [analytics, setAnalytics] = useState<any>({})
   const [ready, setReady] = useState(false)
   const [loginRequired, setLoginRequired] = useState(false)
+  const [connectionError, setConnectionError] = useState('')
   const load = useCallback(async () => { await bootstrapSession(); const [w,e,t,a] = await Promise.all([api('/workflows'),api('/executions'),api('/templates'),api('/analytics/overview')]); setWorkflows(w); setExecutions(e); setTemplates(t); setAnalytics(a); setLoginRequired(false); setReady(true) }, [])
-  useEffect(() => { load().catch(()=>{setLoginRequired(true);setReady(true)}) }, [load])
+  const connect = useCallback(async () => {
+    setConnectionError(''); setReady(false)
+    try { await load() } catch (error) {
+      if (error instanceof ApiError && error.status === 401) setLoginRequired(true)
+      else setConnectionError('暂时无法加载工作台，请检查网络或服务状态后重试。已有登录凭证已保留。')
+      setReady(true)
+    }
+  }, [load])
+  useEffect(() => { void connect() }, [connect])
   const title = useMemo(()=>nav.find(x=>x.id===view)?.label ?? 'AgentFlow',[view])
   if (loginRequired) return <Login onSuccess={async()=>{await load();setLoginRequired(false)}}/>
+  if (connectionError) return <section className="agent-card"><h2>工作台连接失败</h2><p role="alert">{connectionError}</p><button onClick={() => void connect()}>重新连接</button></section>
   return <div className="app"><Sidebar view={view} setView={setView}/><main className="main"><header><div><h1>{title}</h1><span>本地演示</span></div><button aria-label="搜索"><Search size={18}/></button></header><div className="content">{!ready ? <div className="loading">正在连接 AgentFlow 服务…</div> : view==='business' ? <BusinessWorkspace/> : view==='agent' ? <AgentWorkspace/> : view==='dashboard' ? <Dashboard workflows={workflows} executions={executions} analytics={analytics} setView={setView}/> : view==='builder' ? <Builder workflow={workflows[0]} onSaved={load} executions={executions} setView={setView}/> : view==='templates' ? <Templates templates={templates}/> : view==='executions' ? <Executions executions={executions}/> : view==='analytics' ? <Dashboard workflows={workflows} executions={executions} analytics={analytics} setView={setView}/> : <section className="page-panel"><div className="page-intro"><h2>工作流</h2><p>管理草稿、已发布版本和执行入口。</p></div><div className="workflow-list">{workflows.map(flow=><button key={flow.id} className="workflow-row" onClick={()=>setView('builder')}><span className="row-icon"><WorkflowIcon size={18}/></span><span className="row-copy"><b>{flow.name}</b><small>{flow.description}</small></span><span className={`status ${flow.status}`}>{flow.status}</span></button>)}</div></section>}</div></main></div>
 }
 

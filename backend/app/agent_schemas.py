@@ -16,6 +16,7 @@ class FeedbackCreate(StrictModel):
 
 
 class RunCreate(StrictModel):
+    knowledge_base_id: str | None = Field(default=None, min_length=1, max_length=36)
     feedback_id: str
     mode: Literal["mock", "openai"] = "mock"
 

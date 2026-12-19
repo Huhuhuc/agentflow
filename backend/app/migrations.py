@@ -9,6 +9,7 @@ VERSIONS = [
     ("002_service", ("service_catalogues","service_orders","service_policies","service_conversations","service_tasks","service_turns","service_audits","service_ticket_states","business_dispatches","service_datasets","service_experiments")),
     ("003_policy_indexes", ("policy_indexes",)),
     ("004_tenant_retrieval_settings", ()),
+    ("005_feedback_library", ("feedback_libraries", "feedback_documents")),
 ]
 version_table = Table("schema_versions", MetaData(), Column("version",String(40),primary_key=True))
 
@@ -43,4 +44,4 @@ def upgrade(target_engine):
 
 if __name__=="__main__":
     upgrade(engine)
-    print("Schema upgraded to 004_tenant_retrieval_settings; existing rows preserved.")
+    print("Schema upgraded to 005_feedback_library; existing rows preserved.")

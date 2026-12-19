@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
+import FeedbackLibrary, { type Library } from './FeedbackLibrary'
 import './AgentWorkspace.css'
 
 type Feedback = { id: string; text: string; version: string }
 type Trace = { step: number; kind: string; status: string; name?: string; duration_ms?: number; tokens?: number; attempts?: number; error?: string; arguments?: unknown; output?: unknown }
-type Evidence = { id: string; title?: string; text: string; source: string; verified?: boolean }
+type Evidence = { id: string; title?: string; text: string; source: string; location?: string; verified?: boolean }
 type Draft = { title: string; summary: string; category: string; owner: string; evidence_ids: string[] }
-type Run = { id: string; feedback_id: string; status: string; snapshot: { mode: string; model: string; input: { text: string; version: string }; runtime_version: string }; trace: Trace[]; result: { summary?: string; category?: string; owner?: string; draft?: Draft; evidence?: Evidence[] }; error_message?: string; token_used: number; duration_ms: number }
+type Run = { id: string; feedback_id: string; status: string; snapshot: { knowledge_name?: string; mode: string; model: string; input: { text: string; version: string }; runtime_version: string }; trace: Trace[]; result: { summary?: string; category?: string; owner?: string; draft?: Draft; evidence?: Evidence[] }; error_message?: string; token_used: number; duration_ms: number }
 type Ticket = { id: string; run_id: string; draft: Draft }
 type Capability = { real_model_configured: boolean; knowledge: Evidence[] }
 type EvalCase = { case_id: string; safe_completion: boolean; tool_complete: boolean | null; duplicate_retrieved?: boolean | null; tokens: number; error?: string }
@@ -26,9 +27,12 @@ export default function AgentWorkspace() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null)
-  const [tab, setTab] = useState<'workspace' | 'evaluation'>('workspace')
+  const [libraries, setLibraries] = useState<Library[]>([])
+  const [libraryId, choose] = useState('')
+  const [tab, setTab] = useState<'workspace' | 'library' | 'evaluation'>('workspace')
   const reload = useCallback(async () => {
-    const [f, r, t, c] = await Promise.all([api('/agent/feedbacks'), api('/agent/runs'), api('/agent/tickets'), api('/agent/capabilities')])
+    const [f, r, t, c, libs] = await Promise.all([api('/agent/feedbacks'), api('/agent/runs'), api('/agent/tickets'), api('/agent/capabilities'), api('/agent/libraries')])
+    setLibraries(libs)
     setFeedbacks(f); setRuns(r); setTickets(t); setCapability(c)
   }, [])
   useEffect(() => { reload().catch(e => setError(String(e))) }, [reload])
@@ -46,7 +50,7 @@ export default function AgentWorkspace() {
     setBusy(true); setError(''); setNotice('')
     try {
       const feedback = feedbackId ? { id: feedbackId } : await api('/agent/feedbacks', { method: 'POST', body: JSON.stringify({ text, version }) })
-      const run = await api('/agent/runs', { method: 'POST', body: JSON.stringify({ feedback_id: feedback.id, mode }) })
+      const run = await api('/agent/runs', { method: 'POST', body: JSON.stringify({ feedback_id: feedback.id, mode, knowledge_base_id: libraryId || null }) })
       setSelectedId(run.id); await reload()
     } catch (e) { setError(String(e)); await reload().catch(() => {}) }
     finally { setBusy(false) }
@@ -66,22 +70,27 @@ export default function AgentWorkspace() {
     finally { setBusy(false) }
   }
   return <div className="agent-workspace">
-    <div className="agent-intro"><div><h2>反馈处理 Agent</h2><p>查询版本资料与相似反馈，生成可追溯的处理草稿。</p></div><div className="agent-tabs"><button className={tab === 'workspace' ? 'active' : ''} onClick={() => setTab('workspace')}>工作台</button><button className={tab === 'evaluation' ? 'active' : ''} onClick={() => setTab('evaluation')}>效果评估</button></div></div>
-    <div className="agent-banner">资料来自内置示例，采用关键词检索。Mock 模式模拟工具选择，不代表真实模型效果。工单经人工确认后保存在本项目中。</div>
+    <div className="agent-intro"><div><h2>反馈处理 Agent</h2><p>查询版本资料与相似反馈，生成可追溯的处理草稿。</p></div><div className="agent-tabs"><button className={tab === 'workspace' ? 'active' : ''} onClick={() => setTab('workspace')}>工作台</button><button className={tab === 'library' ? 'active' : ''} onClick={() => setTab('library')}>知识库</button><button className={tab === 'evaluation' ? 'active' : ''} onClick={() => setTab('evaluation')}>效果评估</button></div></div>
+    <div className="agent-banner">按所选知识库和版本检索原文。真实模型会收到反馈及命中片段。Mock 模式模拟工具选择，不代表真实模型效果。工单经人工确认后保存在本项目中。</div>
     {error && <p className="agent-error" role="alert">{error}</p>}{notice && <p className="agent-notice" role="status">{notice}</p>}
-    {tab === 'workspace' ? <>
+    {tab === 'library' ? <FeedbackLibrary key={libraryId} libraries={libraries} selected={libraryId} choose={choose} version={version} setVersion={setVersion} reload={reload} useLibrary={() => setTab('workspace')}/> : tab === 'workspace' ? <>
       <div className="agent-grid"><section className="agent-card"><h3>提交反馈</h3><form onSubmit={e => { e.preventDefault(); void submit() }}>
+        <label>资料来源<select value={libraryId} onChange={e => choose(e.target.value)}>
+          <option value="">内置示例</option>
+          {libraries.map(l => <option key={l.id} value={l.id}>{l.name} · {l.id.slice(0,6)}</option>)}
+        </select></label>
+        {libraryId && !libraries.find(l => l.id === libraryId)?.documents.some(d => d.version === version.trim()) && <p>此版本暂无文档，不会回退到示例资料。</p>}
         <label>问题描述<textarea required minLength={3} maxLength={4000} value={text} onChange={e => setText(e.target.value)} rows={5}/></label>
         <div className="agent-form-row"><label>版本<input required maxLength={80} value={version} onChange={e => setVersion(e.target.value)}/></label><label>运行模式<select value={mode} onChange={e => setMode(e.target.value)}><option value="mock">Mock 演示</option><option value="openai" disabled={!capability?.real_model_configured}>真实模型{!capability?.real_model_configured ? '（未配置）' : ''}</option></select></label></div>
         <button className="primary" disabled={busy || !text.trim() || !version.trim()}>{busy ? '处理中…' : '提交并分析'}</button>
-      </form><details><summary>查看示例知识来源</summary>{capability?.knowledge.map(n => <article className="agent-evidence" key={n.id}><b>{n.title}</b><p>{n.text}</p><code>{n.source}</code></article>)}</details>
+      </form>{!libraryId && <details><summary>查看示例知识来源</summary>{capability?.knowledge.map(n => <article className="agent-evidence" key={n.id}><b>{n.title}</b><p>{n.text}</p><code>{n.source}</code></article>)}</details>}
       <details><summary>历史反馈（{feedbacks.length}）</summary>{feedbacks.map(f => <div className="agent-history" key={f.id}><span>{f.version} · {f.text}</span><button disabled={busy} onClick={() => void submit(f.id)}>重新分析</button></div>)}</details></section>
       <section className="agent-card"><h3>运行记录</h3>{!runs.length && <p className="agent-muted">提交反馈后可查看运行步骤。</p>}<div className="agent-run-list">{runs.map(r => <button className={selected?.id === r.id ? 'selected' : ''} key={r.id} onClick={() => setSelectedId(r.id)}><span>{r.snapshot.input.text}</span><small>{r.snapshot.mode === 'mock' ? 'Mock' : '真实模型'} · {labels[r.status] ?? r.status} · {r.id.slice(0, 8)}</small></button>)}</div></section></div>
       {selected && <section className="agent-card agent-detail"><div className="agent-detail-title"><h3>{labels[selected.status] ?? selected.status}</h3><span>{selected.snapshot.model} · {selected.duration_ms} ms · {selected.token_used} tokens{selected.snapshot.mode === 'mock' ? '（无模型调用）' : ''}</span></div>
         <p>{selected.result.summary || '运行结束后显示处理建议。'}</p>{selected.error_message && <p className="agent-error">{selected.error_message}</p>}
         {selected.result.category && <p className="agent-muted">分类：{labels[selected.result.category]} · 处理方：{labels[selected.result.owner ?? '']}</p>}
         {selected.result.draft && <div className="agent-draft"><h4>待确认工单草稿</h4><b>{selected.result.draft.title}</b><p>{selected.result.draft.summary}</p><p>证据：{selected.result.draft.evidence_ids.join('、')}</p><button className="primary" disabled={busy || selected.status !== 'awaiting_confirmation'} onClick={() => void confirm()}>{selected.status === 'confirmed' ? '已确认保存' : '人工确认并保存工单'}</button></div>}
-        <h4>检索证据</h4>{selected.result.evidence?.length ? selected.result.evidence.map(n => <article className="agent-evidence" key={n.id}><b>{n.title ?? '相似反馈（未经核实）'}</b><p>{n.text}</p><code>{n.id} · {n.source}</code></article>) : <p className="agent-muted">暂无检索证据。</p>}
+        <h4>检索证据 · {selected.snapshot.knowledge_name ?? '内置示例'} · {selected.snapshot.input.version}</h4>{selected.result.evidence?.length ? selected.result.evidence.map(n => <article className="agent-evidence" key={n.id}><b>{n.title ?? '相似反馈（未经核实）'} {n.location}</b><p>{n.text}</p><code>{n.id} · {n.source}</code></article>) : <p className="agent-muted">暂无检索证据。</p>}
         <h4>执行轨迹</h4>{selected.trace.map((t, i) => <details className="agent-trace" key={i}><summary>步骤 {t.step} · {t.kind === 'tool' ? t.name : '模型响应'} · {t.status} · {t.duration_ms ?? 0} ms{t.tokens ? ` · ${t.tokens} tokens` : ''}</summary><pre>{JSON.stringify(t, null, 2)}</pre></details>)}
         <details><summary>查看固定运行快照</summary><pre>{JSON.stringify(selected.snapshot, null, 2)}</pre></details>
       </section>}

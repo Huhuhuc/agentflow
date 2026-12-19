@@ -184,6 +184,18 @@ def withdraw(policy_id: str, db: Session = Depends(get_db), user: User = Depends
     return {"withdrawn": policy.id}
 
 
+@router.get("/receipts/{key}")
+def receipt(key: str, task_id: str | None = None, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Read-only reconciliation after a POST response was lost."""
+    query = select(ServiceTask.id).where(ServiceTask.tenant_id == user.tenant_id)
+    if task_id:
+        query = query.join(ServiceTurn, ServiceTurn.task_id == ServiceTask.id).where(
+            ServiceTask.id == task_id, ServiceTurn.sequence > 1, ServiceTurn.request_key == key)
+    else:
+        query = query.where(ServiceTask.request_key == key)
+    return {"task_id": db.scalar(query)}
+
+
 @router.get("/tasks")
 def listing(db: Session = Depends(get_db), user: User = Depends(current_user)):
     rows = db.scalars(select(ServiceTask).where(ServiceTask.tenant_id == user.tenant_id).order_by(ServiceTask.created_at.desc()).limit(50))
