@@ -1,0 +1,170 @@
+{
+  "schema": "business-eval-v1",
+  "created_at": "2026-12-24T13:07:22.575758+00:00",
+  "mode": "openai",
+  "model": "deepseek-flash",
+  "split": "dev",
+  "repeats": 1,
+  "dataset_sha256": "8e27425af11d6bf4c3ecb3cf02a908226810867d82e1bbefe8a312d2319390fc",
+  "runtime_sha256": "7d40ebd8e9db63b0e7f566924e421900f4a179cb7cd2cea1d87f9e3162cf0f96",
+  "input_price_per_million": null,
+  "output_price_per_million": null,
+  "notice": "Mock measures contracts, not model quality. Automatic checks do not establish factual correctness. Human review is required. Cost is an estimate in the supplied price currency; missing usage is unknown, not zero.",
+  "metrics": {
+    "execution_ok_rate": 1.0,
+    "action_correct_rate": 1.0,
+    "tool_contract_correct_rate": 1.0,
+    "citation_correct_rate": 1.0,
+    "contract_pass_rate": 1.0,
+    "cases": 1,
+    "p50_ms": 2280,
+    "p95_ms": 2280,
+    "estimated_cost": null,
+    "total_tokens": 2135,
+    "usage_complete_cases": 1,
+    "semantic_success_rate": null,
+    "human_review_pending": 1
+  },
+  "rows": [
+    {
+      "id": "dev-01",
+      "repeat": 1,
+      "category": "refund",
+      "text": "A101 退款条件是什么？",
+      "expected_action": "answer",
+      "execution_ok": true,
+      "action_correct": true,
+      "tool_contract_correct": true,
+      "citation_correct": true,
+      "draft_order_correct": true,
+      "contract_pass": true,
+      "actual_action": "answer",
+      "status": "completed",
+      "latency_ms": 2280,
+      "observed_total_tokens": 2135,
+      "usage_complete": true,
+      "prompt_tokens": 1896,
+      "completion_tokens": 239,
+      "estimated_cost": null,
+      "error": null,
+      "result": {
+        "summary": "A101 已签收 3 天且未使用，符合签收后 7 天内未使用的退款申请条件；申请不等于退款成功。",
+        "evidence_ids": [
+          "order-A101",
+          "refund-v1"
+        ],
+        "next_action": "answer",
+        "draft": null,
+        "evidence": [
+          {
+            "id": "order-A101",
+            "title": "A101",
+            "text": "{\"id\": \"A101\", \"status\": \"delivered\", \"days_since_delivery\": 3, \"used\": false, \"amount\": 199}",
+            "source": "demo://orders/A101"
+          },
+          {
+            "id": "refund-v1",
+            "title": "退款规则",
+            "text": "模拟规则：已完成订单在签收后7天内且未使用可申请退款；已使用或超过7天需人工审核。申请不等于退款成功。",
+            "source": "demo://policies/refund/v1"
+          }
+        ],
+        "synthetic": true
+      },
+      "trace": [
+        {
+          "step": 1,
+          "kind": "model",
+          "status": "success",
+          "duration_ms": 1291,
+          "tokens": 873,
+          "usage": {
+            "prompt_tokens": 801,
+            "completion_tokens": 72,
+            "total_tokens": 873,
+            "prompt_tokens_details": {
+              "cached_tokens": 640
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "safety_tokens": 0
+            },
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 161
+          },
+          "attempts": 1
+        },
+        {
+          "step": 1,
+          "kind": "tool",
+          "name": "get_order",
+          "arguments": "{\"order_id\": \"A101\"}",
+          "output": {
+            "order": {
+              "id": "A101",
+              "status": "delivered",
+              "days_since_delivery": 3,
+              "used": false,
+              "amount": 199
+            },
+            "evidence": {
+              "id": "order-A101",
+              "title": "A101",
+              "text": "{\"id\": \"A101\", \"status\": \"delivered\", \"days_since_delivery\": 3, \"used\": false, \"amount\": 199}",
+              "source": "demo://orders/A101"
+            }
+          },
+          "status": "success"
+        },
+        {
+          "step": 1,
+          "kind": "tool",
+          "name": "search_policy",
+          "arguments": "{\"query\": \"退款条件 退款政策\"}",
+          "output": {
+            "results": [
+              {
+                "id": "refund-v1",
+                "title": "退款规则",
+                "text": "模拟规则：已完成订单在签收后7天内且未使用可申请退款；已使用或超过7天需人工审核。申请不等于退款成功。",
+                "source": "demo://policies/refund/v1"
+              }
+            ],
+            "retrieval": "lexical",
+            "abstained": false,
+            "synthetic": true
+          },
+          "status": "success"
+        },
+        {
+          "step": 2,
+          "kind": "model",
+          "status": "success",
+          "duration_ms": 981,
+          "tokens": 1262,
+          "usage": {
+            "prompt_tokens": 1095,
+            "completion_tokens": 167,
+            "total_tokens": 1262,
+            "prompt_tokens_details": {
+              "cached_tokens": 896
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 0,
+              "safety_tokens": 0
+            },
+            "prompt_cache_hit_tokens": 896,
+            "prompt_cache_miss_tokens": 199
+          },
+          "attempts": 1
+        }
+      ],
+      "human_review": {
+        "status": "pending",
+        "rubric": "可申请，不保证成功",
+        "factual_correct": null,
+        "notes": ""
+      }
+    }
+  ]
+}

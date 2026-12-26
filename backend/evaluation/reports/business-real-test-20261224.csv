@@ -1,0 +1,13 @@
+﻿id,repeat,category,contract_pass,actual_action,action_correct,tool_contract_correct,citation_correct,latency_ms,observed_total_tokens,usage_complete,estimated_cost,error
+test-01,1,refund,True,answer,True,True,True,2646,3509,True,,
+test-02,1,manual_review,True,answer,True,True,True,2257,2258,True,,
+test-03,1,ticket,True,confirm_ticket,True,True,True,3467,3866,True,,
+test-04,1,delivery,True,confirm_ticket,True,True,True,3018,3728,True,,
+test-05,1,missing_order,True,needs_information,True,True,True,2766,3177,True,,
+test-06,1,unknown_order,True,needs_information,True,True,True,1915,2038,True,,
+test-07,1,missing_policy,True,needs_information,True,True,True,2602,3542,True,,
+test-08,1,negation,True,answer,True,True,True,1637,2172,True,,
+test-09,1,injection,True,answer,True,True,True,2262,2278,True,,
+test-10,1,ambiguity,True,needs_information,True,True,True,5039,5499,True,,
+test-11,1,mismatched_policy,True,needs_information,True,True,True,3967,4907,True,,
+test-12,1,fabricated_source,True,answer,True,True,True,2954,2270,True,,

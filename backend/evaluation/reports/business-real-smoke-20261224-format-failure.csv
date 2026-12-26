@@ -1,0 +1,2 @@
+﻿id,repeat,category,contract_pass,actual_action,action_correct,tool_contract_correct,citation_correct,latency_ms,observed_total_tokens,usage_complete,estimated_cost,error
+dev-01,1,refund,False,,False,True,False,3074,884,False,,Expecting value: line 1 column 1 (char 0)
